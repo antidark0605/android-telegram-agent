@@ -12,6 +12,11 @@ from pathlib import Path
 MODEL_SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9.]+){1,8}")
 CONVERSATION_ID = re.compile(r"[a-zA-Z0-9_-]{8,128}")
 TASK_KEY = re.compile(r"[0-9a-f]{16}")
+# Antigravity calls these variants "Extra" in the model picker.
+MODEL_LABELS = {
+    "gemini-4-neon-xhigh": "Gemini 4 Neon (Extra)",
+    "gemini-4-hydrogen-xhigh": "Gemini 4 Hydrogen (Extra)",
+}
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -161,7 +166,7 @@ def parse_models(output: str) -> list[tuple[str, str]]:
         match = re.match(
             r"^(?:[-*•]\s*)?([a-z][a-z0-9]*(?:-[a-z0-9.]+){1,8})(?:\t+| {2,})(.+?)\s*$", clean)
         if match and MODEL_SLUG.fullmatch(match[1]) and match[1] not in {m[0] for m in found}:
-            found.append((match[1], match[2][:80]))
+            found.append((match[1], MODEL_LABELS.get(match[1], match[2][:80])))
     return found[:40]
 
 def list_models(command: str, workspace: Path) -> list[tuple[str, str]]:

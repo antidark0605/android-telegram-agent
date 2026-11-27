@@ -368,6 +368,28 @@ class BotTests(unittest.TestCase):
         self.bot.handle_update(callback("model:1", mid, topic=2))
         self.assertEqual(self.bot.sessions.get(key_a)["model"], "claude-sonnet-5-5-medium")
 
+    def test_gemini_4_picker_uses_catalog_and_saves_exact_cli_slug(self):
+        from sessions import scope
+
+        catalog = (
+            "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
+            "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+            "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
+        )
+        with patch("agy.subprocess.run", return_value=MagicMock(
+                returncode=0, stdout=catalog)) as run:
+            self.bot.handle_update(update("/model", topic=2))
+        self.assertEqual(run.call_args.args[0], ["agy", "models"])
+        keyboard = self.api.sent[-1][3]["inline_keyboard"]
+        self.assertEqual([button["text"] for row in keyboard for button in row], [
+            "Gemini 4 Neon (Extra)", "Gemini 4 Carbon (Medium)",
+            "Gemini 4 Hydrogen (Extra)",
+        ])
+        self.bot.handle_update(callback(keyboard[1][0]["callback_data"],
+                                        len(self.api.sent), topic=2))
+        self.assertEqual(self.bot.sessions.get(scope(101, 202, 2))["model"],
+                         "gemini-4-hydrogen-xhigh")
+
     def test_new_clears_only_current_session(self):
         from sessions import scope
         a, b = scope(101, 202, None), scope(101, 202, 12)
