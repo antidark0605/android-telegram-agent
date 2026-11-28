@@ -21,6 +21,7 @@ from command_menu import INHERITED_COMMAND_SCOPES, telegram_commands
 from diagnostics import EventLogger
 from last_store import LastStore
 from lifecycle_store import LifecycleStore
+from model_picker import ModelFamily, group_models, model_menu, resolve_selection
 from sessions import SessionStore, scope, write_private
 from telegram_api import TelegramAPI, TelegramError
 from presentation import (DISPLAY_LABELS, DISPLAY_MODES,
@@ -63,7 +64,7 @@ class Picker:
     chat: int
     thread: int | None
     message_id: int
-    options: list[tuple[str, str]]
+    families: tuple[ModelFamily, ...] = ()
     kind: str = "model"
 
 
@@ -551,21 +552,16 @@ class TelegramAgyBot:
         except WorkspaceError as exc:
             self._send(chat, f"CWD unavailable: {exc} Re-enter /session start [CWD].", thread)
             return
-        options = list_models(self.settings.agy_command, workspace)
-        if not options:
+        families = group_models(list_models(self.settings.agy_command, workspace))
+        if not families:
             self._send(chat, "AGY models unavailable; check 'agy models' in Termux.", thread)
             return
         current = self.sessions.get(key).get("model")
-        model_buttons = [{"text": ("✓ " if slug == current else "") + label[:45],
-                          "callback_data": f"model:{i}"}
-                         for i, (slug, label) in enumerate(options)]
-        buttons = [model_buttons[i:i + 2] for i in range(0, len(model_buttons), 2)]
-        mid = self._send(chat, f"Current model: {current or 'not selected'}\n"
-                         "Choose a model for this topic:", thread,
-                         {"inline_keyboard": buttons})
+        text, markup, parse_mode = model_menu(families, current)
+        mid = self._send(chat, text, thread, markup, parse_mode)
         if mid:
             with self._lock:
-                self._pickers[key] = Picker(user, chat, thread, mid, options)
+                self._pickers[key] = Picker(user, chat, thread, mid, families)
 
     def _display(self, user: int, chat: int, thread: int | None, key: str,
                  requested: str = "") -> None:
@@ -590,10 +586,7 @@ class TelegramAgyBot:
                          + DISPLAY_LABELS[current], thread, display_keyboard(current))
         if mid:
             with self._lock:
-                self._pickers[key] = Picker(
-                    user, chat, thread, mid,
-                    [(mode, DISPLAY_LABELS[mode]) for mode in DISPLAY_MODES],
-                    kind="display")
+                self._pickers[key] = Picker(user, chat, thread, mid, kind="display")
 
     def _last_reply(self, chat: int, thread: int | None, key: str) -> None:
         row = self.last.get(key)
@@ -876,28 +869,28 @@ class TelegramAgyBot:
                 valid = (picker is not None and picker.user == uid
                          and picker.chat == cid and picker.thread == thread
                          and picker.kind == "model" and picker.message_id == mid)
-                if valid and not busy and data[6:].isascii() and data[6:].isdecimal():
-                    idx = int(data[6:])
-                    model = picker.options[idx][0] if idx < len(picker.options) else False
-                else:
-                    model = False
-                if model is not False:
+                current = self.sessions.get(key).get("model")
+                model = (resolve_selection(picker.families, current, data[6:])
+                         if valid and not busy else None)
+                if model is not None and model != current:
                     try:
-                        self.sessions.change(scope(uid, cid, picker.thread), model=model)
+                        self.sessions.change(key, model=model)
                     except (OSError, ValueError):
                         self.events.log("session_failed", kind="storage",
                                         stage="session_write")
-                        model = False
+                        model = None
                         save_failed = True
-                    else:
-                        self._pickers.pop(key, None)
-            if model is False:
+            if model is None:
                 self._ack(qid, "Model selection could not be saved."
                           if save_failed
                           else "Model menu expired or task is running.")
+            elif model == current:
+                self._ack(qid, "Already selected.")
             else:
-                self._ack(qid, "Model updated.")
-                self._edit(cid, mid, f"Model: {model or 'not selected'}")
+                text, markup, parse_mode = model_menu(picker.families, model)
+                edited = self._edit(cid, mid, text, markup, parse_mode)
+                self._ack(qid, "Selection updated." if edited
+                          else "Selection saved. Reopen /model to refresh.")
         elif data.startswith("display:"):
             mode = data[8:]
             with self._lock:

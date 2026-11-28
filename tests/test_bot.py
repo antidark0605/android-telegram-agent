@@ -372,8 +372,10 @@ class BotTests(unittest.TestCase):
         from sessions import scope
 
         catalog = (
+            "gemini-4-neon-medium\tGemini 4 Neon (Medium)\n"
             "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
             "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+            "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n"
             "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
         )
         with patch("agy.subprocess.run", return_value=MagicMock(
@@ -381,14 +383,53 @@ class BotTests(unittest.TestCase):
             self.bot.handle_update(update("/model", topic=2))
         self.assertEqual(run.call_args.args[0], ["agy", "models"])
         keyboard = self.api.sent[-1][3]["inline_keyboard"]
+        self.assertEqual(self.api.sent[-1][4], "HTML")
+        self.assertEqual([len(row) for row in keyboard], [2, 1])
         self.assertEqual([button["text"] for row in keyboard for button in row], [
-            "Gemini 4 Neon (Extra)", "Gemini 4 Carbon (Medium)",
-            "Gemini 4 Hydrogen (Extra)",
+            "Gemini 4 Neon", "Gemini 4 Carbon", "Gemini 4 Hydrogen",
         ])
-        self.bot.handle_update(callback(keyboard[1][0]["callback_data"],
-                                        len(self.api.sent), topic=2))
-        self.assertEqual(self.bot.sessions.get(scope(101, 202, 2))["model"],
-                         "gemini-4-hydrogen-xhigh")
+        mid = len(self.api.sent)
+        key = scope(101, 202, 2)
+        self.bot.handle_update(callback(keyboard[0][0]["callback_data"], mid, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-neon-medium")
+        _, edited_mid, text, markup, parse_mode = self.api.edits[-1]
+        self.assertEqual((edited_mid, parse_mode), (mid, "HTML"))
+        self.assertIn("<code>medium</code>", text)
+        effort_buttons = markup["inline_keyboard"][-1]
+        self.assertEqual([button["text"] for button in effort_buttons],
+                         ["✓ Effort: medium", "Effort: Extra"])
+        extra = effort_buttons[-1]["callback_data"]
+        self.bot.handle_update(callback(extra, mid, topic=3))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-neon-medium")
+        self.bot.handle_update(callback(extra, mid + 1, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-neon-medium")
+        self.bot._auxiliary.add(key)
+        self.bot.handle_update(callback(extra, mid, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-neon-medium")
+        self.bot._auxiliary.remove(key)
+        self.bot.handle_update(callback(extra, mid, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-neon-xhigh")
+
+        self.bot.handle_update(callback(keyboard[1][0]["callback_data"], mid, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-hydrogen-xhigh")
+        self.bot.handle_update(callback(extra, mid, topic=2))
+        self.assertIn("expired", self.api.acks[-1][1])
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-hydrogen-xhigh")
+        self.bot.handle_update(callback(keyboard[0][1]["callback_data"], mid, topic=2))
+        self.assertEqual(self.bot.sessions.get(key)["model"], "gemini-4-carbon-medium")
+
+    def test_grouped_model_picker_keeps_long_catalog_in_one_message(self):
+        from vendor.telegram_ui import utf16_length
+
+        options = [(f"example-{i}-medium", ("<☄&" * 12) + " (Medium)")
+                   for i in range(40)]
+        with patch("bot.list_models", return_value=options):
+            self.bot.handle_update(update("/model", topic=2))
+        _, text, thread, markup, parse_mode = self.api.sent[-1]
+        self.assertEqual(thread, 2)
+        self.assertIsNone(parse_mode)
+        self.assertLessEqual(utf16_length(text), 4096)
+        self.assertEqual(sum(map(len, markup["inline_keyboard"])), 40)
 
     def test_new_clears_only_current_session(self):
         from sessions import scope

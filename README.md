@@ -1,6 +1,6 @@
 # android-telegram-agent
 
-Revision: 16 — 2026-11-27
+Revision: 17 — 2026-11-28
 
 Small non-root **Termux + Telegram + official AGY CLI** Bot for Android. Original Python standard-library code, not a port of another private codebase. No root, inbound ports, OpenClaw, collaboration, kanban, server framework, or pip dependencies.
 
@@ -19,7 +19,7 @@ Termux and service guides linked below.
 | /myid | Show the **current** Telegram user, chat type/ID and Topic ID, subject to the authorization policy |
 | /new | Reset this Topic's AGY conversation (keeps its CWD, model and display selections) |
 | /status | Show running/idle, CWD, native AGY conversation ID, selected model/variant and last reported model, YOLO setting |
-| /model | Pick a model/variant from `agy models`; **per Topic** |
+| /model | Pick a model and its effort from `agy models`; **per Topic** |
 | /format | Pick `rich`, `classic` or `raw` (unformatted body) reply transport; **per Topic** |
 | /last | Manually resend the bounded, private last reply for this Topic |
 | /session start [CWD] | Activate the current chat/Topic without submitting a prompt; optionally select or create a private directory inside the configured workspace |
@@ -46,7 +46,7 @@ After polling state and the update offset are ready, the Bot sends one lifecycle
 
 **Model identification:** `/status` displays the configured or selected model, not a guessed effective model. Models selected through Telegram are passed as AGY's `--model` argument to the *next* run; an active task cannot change its model. If a validated AGY JSON result explicitly provides an `actual_model` field, the Bot saves it separately; without one it displays **not reported**. The former AGY default option only omitted `--model`; it did not identify a particular model. It has been removed, together with `/models` and `/model default`. Choose an explicit model before submitting tasks. Effort is part of the AGY model variant (for example High/Medium/Low), not a separate Bot setting. A native session ID remains pending until AGY returns a validated conversation ID. `/ls [PATH]` resolves relative paths from the current Topic CWD and accepts parent, absolute and symlinked paths when their resolved target is a directory that the Bot's Termux user can read and search. It displays the resolved path in the same title/path/code-block layout as the shared UI. This wider read-only listing scope does not change the stricter Session CWD, AGY workspace or attachment boundaries. Every HTML chunk is independently bounded by Telegram UTF-16 units; an explicit formatting rejection safely falls back to plain text, while an ambiguous network failure is not retried. It excludes hidden entries like `ls -l`; missing, inaccessible and non-directory targets fail before `ls` starts. Listings use a fixed argument vector with no shell, have a five-second deadline and bounded output. Listing failures do not expose stderr.
 
-**Gemini 4:** Neon, Carbon and Hydrogen appear in `/model` when the installed CLI returns them in `agy models` for the signed-in account. The picker labels the Neon and Hydrogen `-xhigh` variants **Extra**, matching the [Antigravity model selector](https://antigravity.google/docs/models). The exact CLI identifier is saved and passed to AGY.
+**Model picker:** `/model` shows one button per model, with the selected model's available effort levels below it. Switching models keeps the current effort when available, otherwise selects Medium or the first variant returned by AGY. Neon, Carbon and Hydrogen appear when the installed CLI lists them for the signed-in account. The picker labels the `-xhigh` effort **Extra**, matching the [Antigravity model selector](https://antigravity.google/docs/models). Each selection saves the exact CLI identifier for the current Topic.
 
 **Usage footer:** after a successful non-raw task, the Bot executes the configured AGY executable with the zero-turn `/usage` command and accepts only structured `SUCCESS`, `num_turns=0`, `command.name=usage` data. Gemini, Claude/GPT and Gemini 4 Argon groups remain separate and are selected from the task's own model. Argon displays `5h: N/A` and its independent Weekly fraction/reset with two-decimal precision; it never borrows the general Gemini pool. Context remains `unavailable`: task token accounting is not context occupancy. Missing, failed, denied or malformed usage data renders unavailable rather than reusing a different family.
 
